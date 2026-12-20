@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Ponytail hook",
+    "description": "Injects Ponytail lazy senior developer rules at session start, tracks /ponytail level switches across turns, and passes the active level to subagents.",
+    "detail": "README.md"
+  }
+}

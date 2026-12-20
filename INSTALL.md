@@ -114,11 +114,31 @@ For full plugin-tier support (automatic mode activation + ruleset injection on e
 
 ## Antigravity CLI
 
+**Global or project hooks installer (this fork):**
+
+```bash
+npx -y github:alysonhower/ponytail install --providers=codex,antigravity,dsh --global --yes
+# or project-scoped:
+npx -y github:alysonhower/ponytail install --providers=codex,antigravity,dsh --project --yes
+```
+
+**Native plugin install:**
+
 ```bash
 agy plugin install https://github.com/DietrichGebert/ponytail
 ```
 
 Installs the skills, converts the `/ponytail` commands into skills ([called as slash commands](https://www.antigravity.google/docs/skills#slash-command-conversion) such as `/ponytail-review`), and loads [`hooks.json`](hooks.json) for Antigravity CLI, IDE and desktop: `SessionStart` injects the ruleset for your default level (with the workspace codebase map, covering normal sessions and `invoke_subagent` subagents), `PreInvocation` tracks `/ponytail lite|full|ultra|off`, `/ponytail default <level>` and `"stop ponytail"`, and `PreToolUse` on `swarm` appends the active level to fresh `/swarm` worker briefs (since Antigravity skips `SessionStart` inside `/swarm` workers). Without the plugin, copy [`AGENTS.md`](AGENTS.md) into your project; Antigravity [reads it as workspace rules](https://www.antigravity.google/docs/rules). Hooks verified with Antigravity 2.40.0 and `agy` 1.5.30.
+
+## DeepSeek Harness (dsh)
+
+```bash
+npx -y github:alysonhower/ponytail install --providers=dsh --global --yes
+# or for the current project:
+npx -y github:alysonhower/ponytail install --providers=dsh --project --yes
+```
+
+Installs the skills plus the native Cordis hook bundle at `~/.dsh/skills/ponytail/dsh-plugin` (or `<project>/.dsh/skills/ponytail/dsh-plugin`). Open **Plugins → Add plugin** in DeepSeek Harness once and select that `dsh-plugin` folder to activate `SessionStart`, `/ponytail` level switching, and subagent injection.
 
 ## Hermes Agent
 

@@ -26,6 +26,7 @@
   },
   "files": [
     "AGENTS.md",
+    "dsh-plugin/",
     "hooks/",
     "skills/",
     ".opencode/",

@@ -1,0 +1,24 @@
+{
+  "name": "ponytail-dsh-hook",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Applies Ponytail lazy senior developer mode in DeepSeek Harness sessions, level switches, and subagents.",
+  "license": "MIT",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "locale",
+    "README.md",
+    "hooks"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

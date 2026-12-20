@@ -183,6 +183,22 @@ codex plugin add ponytail@ponytail
 
 Then open `/hooks` in Codex, trust its two lifecycle hooks, and start a new thread.
 
+**Unified CLI installer (this fork — Antigravity CLI, Codex, DeepSeek Harness):**
+
+```bash
+# Global install (writes skills + hooks directly to ~/.gemini/config/, ~/.codex/, ~/.dsh/)
+npx -y github:alysonhower/ponytail install --providers=codex,antigravity,dsh --global --yes
+
+# Project-scoped install (writes into .agents/, .codex/, .dsh/ in the current repo)
+npx -y github:alysonhower/ponytail install --providers=codex,antigravity,dsh --project --yes
+
+# Uninstall
+npx -y github:alysonhower/ponytail --uninstall --providers=codex,antigravity,dsh --global
+```
+
+- **Codex:** run `/hooks` once to approve the new entries in `hooks.json`.
+- **DeepSeek Harness (`dsh`):** open **Plugins → Add plugin** and select `~/.dsh/skills/ponytail/dsh-plugin` (or `.dsh/skills/ponytail/dsh-plugin` for `--project`).
+
 **Any other agent:** copy [`AGENTS.md`](AGENTS.md) into your project, or ask your agent to install [`skills/ponytail/SKILL.md`](skills/ponytail/SKILL.md) as a skill. Step by step for Copilot, Cursor, OpenCode, Gemini and the rest: **[INSTALL.md](INSTALL.md)**.
 
 That was it. He'd be proud. He won't say it.

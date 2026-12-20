@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-// ponytail — install or remove Ponytail's global skills and hooks directly into
-// Antigravity CLI (~/.gemini/config/hooks.json + ~/.gemini/config/skills/) and
-// Codex (~/.codex/hooks.json + ~/.agents/skills/), preserving all other hooks.
+// ponytail — install or remove Ponytail's skills and lifecycle hooks for:
+//   - Antigravity CLI (global ~/.gemini/config/ or project .agents/)
+//   - Codex           (global ~/.codex/ + ~/.agents/skills/ or project .codex/ + .agents/skills/)
+//   - DeepSeek Harness (global ~/.dsh/skills/ or project .dsh/skills/, including dsh-plugin/)
 //
-//   npx -y github:alysonhower/ponytail
-//   npx -y github:alysonhower/ponytail -- --only antigravity,codex
-//   npx -y github:alysonhower/ponytail -- --uninstall [--antigravity|--codex]
+//   npx -y github:alysonhower/ponytail install --providers=codex,antigravity,dsh --global --yes
+//   npx -y github:alysonhower/ponytail install --providers=codex,antigravity,dsh --project --yes
+//   npx -y github:alysonhower/ponytail --uninstall [--providers=...] [--global|--project]
 
 const fs = require('fs');
 const os = require('os');
@@ -20,6 +21,10 @@ const HOOK_FILES = [
   'ponytail-config.js',
   'ponytail-instructions.js',
   'ponytail-map.js',
+];
+const DSH_HOOK_FILES = [
+  'ponytail-config.js',
+  'ponytail-instructions.js',
 ];
 const CODEX_PONYTAIL_MARKER = /[\\/]ponytail[\\/]hooks[\\/]ponytail-[\w-]+\.js(?=["'\s]|$)/;
 
@@ -44,8 +49,21 @@ function getAgyDataDir(home) {
   return process.env.ANTIGRAVITY_APP_DATA_DIR || path.join(home, '.gemini', 'antigravity-cli');
 }
 
+// Mirror Impeccable's boundary guard: honor $DSH_HOME only when it resolves inside home.
+function getDshHome(home, cwd = process.cwd()) {
+  const envHome = (process.env.DSH_HOME || '').trim();
+  if (envHome) {
+    const resolvedEnv = path.resolve(cwd, envHome);
+    const resolvedHome = path.resolve(cwd, home);
+    const rel = path.relative(resolvedHome, resolvedEnv);
+    if (!path.isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${path.sep}`)) {
+      return resolvedEnv;
+    }
+  }
+  return path.join(home, '.dsh');
+}
+
 function shellQuote(value) {
-  // Use double quotes when safe, otherwise single-quote POSIX escaping.
   if (/^[A-Za-z0-9_./:@%+=,-]+$/.test(value)) return `"${value}"`;
   return `'${String(value).replace(/'/g, `'\\''`)}'`;
 }
@@ -112,14 +130,61 @@ function buildCommand(pluginDataDir, nodeBin, scriptPath) {
   return `PLUGIN_DATA=${shellQuote(pluginDataDir)} ${shellQuote(nodeBin)} ${shellQuote(scriptPath)}`;
 }
 
-function installAntigravity({ home = getHome(), nodeBin = process.execPath } = {}) {
-  const skills = listSkills();
+function resolveAgyPaths({ scope = 'global', home = getHome(), cwd = process.cwd() } = {}) {
+  if (scope === 'project') {
+    const configDir = path.join(cwd, '.agents');
+    const runtimeRoot = path.join(configDir, 'ponytail');
+    return {
+      configDir,
+      skillsRoot: path.join(configDir, 'skills'),
+      runtimeRoot,
+      hooksFile: path.join(configDir, 'hooks.json'),
+      pluginData: runtimeRoot,
+    };
+  }
   const configDir = path.join(home, '.gemini', 'config');
-  const skillsRoot = path.join(configDir, 'skills');
-  const runtimeRoot = path.join(configDir, 'ponytail');
+  return {
+    configDir,
+    skillsRoot: path.join(configDir, 'skills'),
+    runtimeRoot: path.join(configDir, 'ponytail'),
+    hooksFile: path.join(configDir, 'hooks.json'),
+    pluginData: path.join(getAgyDataDir(home), 'plugin_data', 'ponytail'),
+  };
+}
+
+function resolveCodexPaths({ scope = 'global', home = getHome(), cwd = process.cwd() } = {}) {
+  if (scope === 'project') {
+    const codexDir = path.join(cwd, '.codex');
+    return {
+      codexDir,
+      skillsRoot: path.join(cwd, '.agents', 'skills'),
+      runtimeRoot: path.join(codexDir, 'ponytail'),
+      hooksFile: path.join(codexDir, 'hooks.json'),
+    };
+  }
+  const codexDir = getCodexHome(home);
+  return {
+    codexDir,
+    skillsRoot: path.join(home, '.agents', 'skills'),
+    runtimeRoot: path.join(codexDir, 'ponytail'),
+    hooksFile: path.join(codexDir, 'hooks.json'),
+  };
+}
+
+function resolveDshPaths({ scope = 'global', home = getHome(), cwd = process.cwd() } = {}) {
+  const baseDir = scope === 'project' ? path.join(cwd, '.dsh') : getDshHome(home, cwd);
+  const skillsRoot = path.join(baseDir, 'skills');
+  return {
+    baseDir,
+    skillsRoot,
+    pluginDir: path.join(skillsRoot, 'ponytail', 'dsh-plugin'),
+  };
+}
+
+function installAntigravity({ scope = 'global', home = getHome(), cwd = process.cwd(), nodeBin = process.execPath } = {}) {
+  const skills = listSkills();
+  const { skillsRoot, runtimeRoot, hooksFile, pluginData } = resolveAgyPaths({ scope, home, cwd });
   const hooksDir = path.join(runtimeRoot, 'hooks');
-  const hooksFile = path.join(configDir, 'hooks.json');
-  const pluginData = path.join(getAgyDataDir(home), 'plugin_data', 'ponytail');
 
   const config = readJsonObject(hooksFile);
   copyRuntimeAndSkills(skillsRoot, runtimeRoot, skills);
@@ -154,7 +219,7 @@ function installAntigravity({ home = getHome(), nodeBin = process.execPath } = {
   };
 
   writeJsonAtomic(hooksFile, config);
-  return { hooksFile, skillsRoot, runtimeRoot, skillCount: skills.length };
+  return { hooksFile, skillsRoot, runtimeRoot, skillCount: skills.length, scope };
 }
 
 function isCodexPonytailItem(item) {
@@ -166,13 +231,10 @@ function isCodexPonytailItem(item) {
   return false;
 }
 
-function installCodex({ home = getHome(), nodeBin = process.execPath } = {}) {
+function installCodex({ scope = 'global', home = getHome(), cwd = process.cwd(), nodeBin = process.execPath } = {}) {
   const skills = listSkills();
-  const codexHome = getCodexHome(home);
-  const skillsRoot = path.join(home, '.agents', 'skills');
-  const runtimeRoot = path.join(codexHome, 'ponytail');
+  const { skillsRoot, runtimeRoot, hooksFile } = resolveCodexPaths({ scope, home, cwd });
   const hooksDir = path.join(runtimeRoot, 'hooks');
-  const hooksFile = path.join(codexHome, 'hooks.json');
 
   const config = readJsonObject(hooksFile);
   if (config.hooks === undefined) config.hooks = {};
@@ -229,15 +291,36 @@ function installCodex({ home = getHome(), nodeBin = process.execPath } = {}) {
   }
 
   writeJsonAtomic(hooksFile, config);
-  return { hooksFile, skillsRoot, runtimeRoot, skillCount: skills.length };
+  return { hooksFile, skillsRoot, runtimeRoot, skillCount: skills.length, scope };
 }
 
-function uninstallAntigravity({ home = getHome() } = {}) {
+function installDsh({ scope = 'global', home = getHome(), cwd = process.cwd() } = {}) {
   const skills = listSkills();
-  const configDir = path.join(home, '.gemini', 'config');
-  const skillsRoot = path.join(configDir, 'skills');
-  const runtimeRoot = path.join(configDir, 'ponytail');
-  const hooksFile = path.join(configDir, 'hooks.json');
+  const { skillsRoot, pluginDir } = resolveDshPaths({ scope, home, cwd });
+  fs.mkdirSync(skillsRoot, { recursive: true });
+
+  for (const name of skills) {
+    copyDirClean(path.join(ROOT, 'skills', name), path.join(skillsRoot, name));
+  }
+
+  copyDirClean(path.join(ROOT, 'dsh-plugin'), pluginDir);
+  const bundledHooks = path.join(pluginDir, 'hooks');
+  fs.mkdirSync(bundledHooks, { recursive: true });
+  for (const file of DSH_HOOK_FILES) {
+    fs.copyFileSync(path.join(ROOT, 'hooks', file), path.join(bundledHooks, file));
+  }
+  fs.writeFileSync(
+    path.join(bundledHooks, 'package.json'),
+    JSON.stringify({ type: 'commonjs' }, null, 2) + '\n',
+    'utf8',
+  );
+
+  return { skillsRoot, pluginDir, skillCount: skills.length, scope };
+}
+
+function uninstallAntigravity({ scope = 'global', home = getHome(), cwd = process.cwd() } = {}) {
+  const skills = listSkills();
+  const { skillsRoot, runtimeRoot, hooksFile } = resolveAgyPaths({ scope, home, cwd });
 
   let updatedHooks = false;
   if (fs.existsSync(hooksFile)) {
@@ -250,18 +333,19 @@ function uninstallAntigravity({ home = getHome() } = {}) {
   }
 
   fs.rmSync(runtimeRoot, { recursive: true, force: true });
-  for (const name of skills) {
-    fs.rmSync(path.join(skillsRoot, name), { recursive: true, force: true });
+  // In project scope, Antigravity and Codex share .agents/skills; keep skills if Codex still uses them.
+  const keepSharedSkills = scope === 'project' && fs.existsSync(path.join(cwd, '.codex', 'ponytail'));
+  if (!keepSharedSkills) {
+    for (const name of skills) {
+      fs.rmSync(path.join(skillsRoot, name), { recursive: true, force: true });
+    }
   }
-  return { hooksFile, updatedHooks };
+  return { hooksFile, updatedHooks, scope };
 }
 
-function uninstallCodex({ home = getHome() } = {}) {
+function uninstallCodex({ scope = 'global', home = getHome(), cwd = process.cwd() } = {}) {
   const skills = listSkills();
-  const codexHome = getCodexHome(home);
-  const skillsRoot = path.join(home, '.agents', 'skills');
-  const runtimeRoot = path.join(codexHome, 'ponytail');
-  const hooksFile = path.join(codexHome, 'hooks.json');
+  const { skillsRoot, runtimeRoot, hooksFile } = resolveCodexPaths({ scope, home, cwd });
 
   let updatedHooks = false;
   if (fs.existsSync(hooksFile)) {
@@ -282,16 +366,29 @@ function uninstallCodex({ home = getHome() } = {}) {
   }
 
   fs.rmSync(runtimeRoot, { recursive: true, force: true });
+  const keepSharedSkills = scope === 'project' && fs.existsSync(path.join(cwd, '.agents', 'ponytail'));
+  if (!keepSharedSkills) {
+    for (const name of skills) {
+      fs.rmSync(path.join(skillsRoot, name), { recursive: true, force: true });
+    }
+  }
+  return { hooksFile, updatedHooks, scope };
+}
+
+function uninstallDsh({ scope = 'global', home = getHome(), cwd = process.cwd() } = {}) {
+  const skills = listSkills();
+  const { skillsRoot, pluginDir } = resolveDshPaths({ scope, home, cwd });
   for (const name of skills) {
     fs.rmSync(path.join(skillsRoot, name), { recursive: true, force: true });
   }
-  return { hooksFile, updatedHooks };
+  return { skillsRoot, pluginDir, scope };
 }
 
 function normalizeTarget(raw) {
   const t = String(raw || '').trim().toLowerCase();
   if (t === 'antigravity' || t === 'antigravity-cli' || t === 'agy') return 'antigravity';
   if (t === 'codex') return 'codex';
+  if (t === 'dsh' || t === 'deepseek' || t === 'deepseek-harness') return 'dsh';
   return null;
 }
 
@@ -299,6 +396,7 @@ function parseArgs(argv) {
   const targets = new Set();
   let uninstall = false;
   let help = false;
+  let scope = 'global';
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -307,24 +405,30 @@ function parseArgs(argv) {
       help = true;
     } else if (arg === '--uninstall' || arg === 'uninstall') {
       uninstall = true;
-    } else if (arg === 'install' || arg === '--global' || arg === '--user' || arg === '-y' || arg === '--yes' || arg === '--non-interactive' || arg === '--force') {
-      // Compatible with `impeccable install --providers=... --global --yes`.
+    } else if (arg === 'install' || arg === '-y' || arg === '--yes' || arg === '--non-interactive' || arg === '--force') {
+      // Compatible with `impeccable install --providers=... --global|--project --yes`.
+    } else if (arg === '--global' || arg === '--user') {
+      scope = 'global';
+    } else if (arg === '--project') {
+      scope = 'project';
     } else if (arg === '--scope' || arg.startsWith('--scope=')) {
       const val = arg === '--scope' ? argv[++i] : arg.slice('--scope='.length);
-      if (val !== 'global' && val !== 'user') {
-        throw new Error(`Unsupported scope: ${val || '(empty)'} (only global is supported)`);
-      }
+      if (val === 'global' || val === 'user') scope = 'global';
+      else if (val === 'project') scope = 'project';
+      else throw new Error(`Unsupported scope: ${val || '(empty)'} (expected global or project)`);
     } else if (arg === '--antigravity' || arg === '--agy' || arg === '--antigravity-cli') {
       targets.add('antigravity');
     } else if (arg === '--codex') {
       targets.add('codex');
+    } else if (arg === '--dsh' || arg === '--deepseek' || arg === '--deepseek-harness') {
+      targets.add('dsh');
     } else if (arg === '--only' || arg.startsWith('--only=') || arg === '--providers' || arg.startsWith('--providers=')) {
       const isEq = arg.includes('=');
       const val = isEq ? arg.slice(arg.indexOf('=') + 1) : argv[++i];
-      if (!val) throw new Error(`${arg.split('=')[0]} requires a value (antigravity, codex)`);
+      if (!val) throw new Error(`${arg.split('=')[0]} requires a value (antigravity, codex, dsh)`);
       for (const part of val.split(',')) {
         const norm = normalizeTarget(part);
-        if (!norm) throw new Error(`Unknown target: ${part} (expected antigravity or codex)`);
+        if (!norm) throw new Error(`Unknown target: ${part} (expected antigravity, codex, or dsh)`);
         targets.add(norm);
       }
     } else {
@@ -336,34 +440,37 @@ function parseArgs(argv) {
     targets.add('antigravity');
     targets.add('codex');
   }
-  return { targets: [...targets], uninstall, help };
+  return { targets: [...targets], uninstall, help, scope };
 }
 
 function printHelp() {
-  console.log(`Usage: ponytail [options]
+  console.log(`Usage: ponytail [install|uninstall] [options]
 
-Install or uninstall Ponytail global skills and lifecycle hooks for Antigravity CLI and Codex.
-Defaults to installing for both Antigravity CLI and Codex.
+Install or uninstall Ponytail skills and lifecycle hooks for Antigravity CLI, Codex, and DeepSeek Harness.
+Defaults to installing globally for Antigravity CLI and Codex.
 
 Options:
-  --providers=<names>    Comma-separated targets: codex, antigravity
+  --providers=<names>    Comma-separated targets: codex, antigravity, dsh
   --only <targets>       Alias for --providers
-  --antigravity          Target Antigravity CLI (~/.gemini/config/hooks.json + skills)
-  --codex                Target Codex (~/.codex/hooks.json + ~/.agents/skills)
-  --global, --user       Install globally (default)
+  --antigravity          Target Antigravity CLI
+  --codex                Target Codex
+  --dsh                  Target DeepSeek Harness (skills + native dsh-plugin bundle)
+  --global, --user       Install globally in $HOME (default)
+  --project              Install into the current project directory
+  --scope=<scope>        Install scope: global or project
   -y, --yes              Non-interactive mode (default)
-  --uninstall            Remove Ponytail global skills, runtime files, and hook entries
+  --uninstall            Remove Ponytail skills, runtime files, and hook entries
   -h, --help             Show this help message
 
 Examples:
-  npx -y github:alysonhower/ponytail install --providers=codex,antigravity --global --yes
-  npx -y github:alysonhower/ponytail
-  npx -y github:alysonhower/ponytail --uninstall`);
+  npx -y github:alysonhower/ponytail install --providers=codex,antigravity,dsh --global --yes
+  npx -y github:alysonhower/ponytail install --providers=codex,antigravity,dsh --project --yes
+  npx -y github:alysonhower/ponytail --uninstall --project`);
 }
 
 if (require.main === module) {
   try {
-    const { targets, uninstall, help } = parseArgs(process.argv.slice(2));
+    const { targets, uninstall, help, scope } = parseArgs(process.argv.slice(2));
     if (help) {
       printHelp();
       process.exit(0);
@@ -371,22 +478,31 @@ if (require.main === module) {
 
     if (uninstall) {
       if (targets.includes('antigravity')) {
-        const res = uninstallAntigravity();
-        console.log(`Removed Ponytail from Antigravity CLI (${res.hooksFile})`);
+        const res = uninstallAntigravity({ scope });
+        console.log(`Removed Ponytail (${scope}) from Antigravity CLI (${res.hooksFile})`);
       }
       if (targets.includes('codex')) {
-        const res = uninstallCodex();
-        console.log(`Removed Ponytail from Codex (${res.hooksFile})`);
+        const res = uninstallCodex({ scope });
+        console.log(`Removed Ponytail (${scope}) from Codex (${res.hooksFile})`);
+      }
+      if (targets.includes('dsh')) {
+        const res = uninstallDsh({ scope });
+        console.log(`Removed Ponytail (${scope}) from DeepSeek Harness (${res.skillsRoot})`);
       }
     } else {
       if (targets.includes('antigravity')) {
-        const res = installAntigravity();
-        console.log(`Installed Ponytail for Antigravity CLI (${res.skillCount} skills, hooks in ${res.hooksFile})`);
+        const res = installAntigravity({ scope });
+        console.log(`Installed Ponytail (${scope}) for Antigravity CLI (${res.skillCount} skills, hooks in ${res.hooksFile})`);
       }
       if (targets.includes('codex')) {
-        const res = installCodex();
-        console.log(`Installed Ponytail for Codex (${res.skillCount} skills, hooks in ${res.hooksFile})`);
+        const res = installCodex({ scope });
+        console.log(`Installed Ponytail (${scope}) for Codex (${res.skillCount} skills, hooks in ${res.hooksFile})`);
         console.log('Codex: open Codex and run /hooks to approve the Ponytail hooks (first time or after changes).');
+      }
+      if (targets.includes('dsh')) {
+        const res = installDsh({ scope });
+        console.log(`Installed Ponytail (${scope}) for DeepSeek Harness (${res.skillCount} skills in ${res.skillsRoot})`);
+        console.log(`DeepSeek Harness: open Plugins -> Add plugin and select ${res.pluginDir}`);
       }
     }
   } catch (e) {
@@ -396,11 +512,15 @@ if (require.main === module) {
 }
 
 module.exports = {
+  DSH_HOOK_FILES,
   HOOK_FILES,
+  getDshHome,
   installAntigravity,
   installCodex,
+  installDsh,
   listSkills,
   parseArgs,
   uninstallAntigravity,
   uninstallCodex,
+  uninstallDsh,
 };

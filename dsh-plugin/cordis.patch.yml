@@ -1,0 +1,8 @@
+# Ponytail lifecycle hook bundle for DeepSeek Harness.
+#
+# Listens on `agent/created` (SessionStart), `agent/pre-step` (UserPromptSubmit),
+# and `subagent/start` (SubagentStart) to inject and switch Ponytail levels.
+- insert:
+    - id: ponytail-dsh-hook
+      name: ponytail-dsh-hook
+      config: {}

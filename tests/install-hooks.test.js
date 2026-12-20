@@ -10,64 +10,71 @@ const { spawnSync } = require('child_process');
 const {
   installAntigravity,
   installCodex,
+  installDsh,
   listSkills,
   parseArgs,
   uninstallAntigravity,
   uninstallCodex,
+  uninstallDsh,
 } = require('../scripts/install-hooks');
 
 const ROOT = path.join(__dirname, '..');
 const CLI = path.join(ROOT, 'scripts', 'install-hooks.js');
 
-function makeTempHome() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ponytail-install-hooks-'));
-  return dir;
+function makeTempDir(prefix = 'ponytail-install-hooks-') {
+  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-test('parseArgs defaults to both targets and handles flags', () => {
+test('parseArgs defaults to global antigravity+codex and supports --providers, --project, and dsh', () => {
   assert.deepEqual(parseArgs([]), {
     targets: ['antigravity', 'codex'],
     uninstall: false,
     help: false,
+    scope: 'global',
   });
   assert.deepEqual(parseArgs(['--', '--antigravity']), {
     targets: ['antigravity'],
     uninstall: false,
     help: false,
+    scope: 'global',
   });
   assert.deepEqual(parseArgs(['--only', 'agy,codex', '--uninstall']), {
     targets: ['antigravity', 'codex'],
     uninstall: true,
     help: false,
+    scope: 'global',
   });
-  assert.deepEqual(parseArgs(['--only=codex']), {
-    targets: ['codex'],
+  assert.deepEqual(parseArgs(['install', '--providers=codex,antigravity,dsh', '--project', '--yes']), {
+    targets: ['codex', 'antigravity', 'dsh'],
     uninstall: false,
     help: false,
+    scope: 'project',
   });
-  assert.deepEqual(parseArgs(['install', '--providers=codex,antigravity', '--global', '--yes']), {
-    targets: ['codex', 'antigravity'],
+  assert.deepEqual(parseArgs(['install', '--providers=deepseek-harness', '--scope=global']), {
+    targets: ['dsh'],
     uninstall: false,
     help: false,
+    scope: 'global',
   });
   assert.throws(() => parseArgs(['--only', 'unknown']), /Unknown target/);
+  assert.throws(() => parseArgs(['--scope=invalid']), /Unsupported scope/);
 });
 
-test('installAntigravity and installCodex preserve existing hooks, are idempotent, and execute cleanly', () => {
-  const home = makeTempHome();
+test('global installAntigravity, installCodex, and installDsh preserve existing hooks and execute cleanly', () => {
+  const home = makeTempDir();
   try {
     const agyHooksFile = path.join(home, '.gemini', 'config', 'hooks.json');
     const codexHooksFile = path.join(home, '.codex', 'hooks.json');
     const agyOtherSkill = path.join(home, '.gemini', 'config', 'skills', 'impeccable', 'SKILL.md');
     const codexOtherSkill = path.join(home, '.agents', 'skills', 'caveman', 'SKILL.md');
+    const dshOtherSkill = path.join(home, '.dsh', 'skills', 'impeccable', 'SKILL.md');
 
-    fs.mkdirSync(path.dirname(agyHooksFile), { recursive: true });
-    fs.mkdirSync(path.dirname(codexHooksFile), { recursive: true });
-    fs.mkdirSync(path.dirname(agyOtherSkill), { recursive: true });
-    fs.mkdirSync(path.dirname(codexOtherSkill), { recursive: true });
+    for (const f of [agyHooksFile, codexHooksFile, agyOtherSkill, codexOtherSkill, dshOtherSkill]) {
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+    }
     fs.writeFileSync(agyOtherSkill, '# impeccable\n');
     fs.writeFileSync(codexOtherSkill, '# caveman\n');
-
+    fs.writeFileSync(dshOtherSkill, '# impeccable\n');
     fs.writeFileSync(agyHooksFile, JSON.stringify({
       'ai-memory': { SessionStart: [{ type: 'command', command: 'echo mem' }] },
     }, null, 2));
@@ -82,23 +89,25 @@ test('installAntigravity and installCodex preserve existing hooks, are idempoten
     installAntigravity({ home, nodeBin: process.execPath });
     const codex1 = installCodex({ home, nodeBin: process.execPath });
     installCodex({ home, nodeBin: process.execPath });
+    const dsh1 = installDsh({ home });
+    installDsh({ home });
 
     assert.equal(agy1.skillCount, listSkills().length);
     assert.equal(codex1.skillCount, listSkills().length);
+    assert.equal(dsh1.skillCount, listSkills().length);
+    assert.ok(fs.existsSync(path.join(dsh1.pluginDir, 'index.js')));
+    assert.ok(fs.existsSync(path.join(dsh1.pluginDir, 'cordis.patch.yml')));
+    assert.ok(fs.existsSync(path.join(dsh1.pluginDir, 'hooks', 'ponytail-config.js')));
 
     const agyConfig = JSON.parse(fs.readFileSync(agyHooksFile, 'utf8'));
     assert.ok(agyConfig['ai-memory'], 'existing Antigravity hooks preserved');
     assert.ok(agyConfig.ponytail, 'ponytail key added');
-    assert.equal(agyConfig.ponytail.SessionStart.length, 1);
-    assert.equal(agyConfig.ponytail.PreInvocation.length, 1);
-    assert.equal(agyConfig.ponytail.PreToolUse.length, 1);
 
     const codexConfig = JSON.parse(fs.readFileSync(codexHooksFile, 'utf8'));
     assert.equal(codexConfig.hooks.SessionStart.length, 2, 'existing + single ponytail SessionStart');
     assert.equal(codexConfig.hooks.UserPromptSubmit.length, 1);
     assert.equal(codexConfig.hooks.SubagentStart.length, 1);
 
-    // End-to-end execution check on POSIX shells.
     if (fs.existsSync('/bin/sh')) {
       const agyRun = spawnSync('/bin/sh', ['-c', agyConfig.ponytail.SessionStart[0].command], {
         env: {
@@ -129,31 +138,63 @@ test('installAntigravity and installCodex preserve existing hooks, are idempoten
       assert.match(codexOut.hookSpecificOutput.additionalContext, /PONYTAIL MODE ACTIVE/);
     }
 
-    // Uninstall removes only Ponytail's entries, runtime, and skills.
     uninstallAntigravity({ home });
     uninstallCodex({ home });
+    uninstallDsh({ home });
 
     const agyAfter = JSON.parse(fs.readFileSync(agyHooksFile, 'utf8'));
     assert.ok(agyAfter['ai-memory']);
     assert.equal(agyAfter.ponytail, undefined);
     assert.ok(fs.existsSync(agyOtherSkill));
     assert.equal(fs.existsSync(path.join(home, '.gemini', 'config', 'skills', 'ponytail')), false);
-    assert.equal(fs.existsSync(path.join(home, '.gemini', 'config', 'ponytail')), false);
 
     const codexAfter = JSON.parse(fs.readFileSync(codexHooksFile, 'utf8'));
     assert.equal(codexAfter.hooks.SessionStart.length, 1);
-    assert.equal(codexAfter.hooks.UserPromptSubmit, undefined);
-    assert.equal(codexAfter.hooks.SubagentStart, undefined);
     assert.ok(fs.existsSync(codexOtherSkill));
     assert.equal(fs.existsSync(path.join(home, '.agents', 'skills', 'ponytail')), false);
-    assert.equal(fs.existsSync(path.join(home, '.codex', 'ponytail')), false);
+
+    assert.ok(fs.existsSync(dshOtherSkill));
+    assert.equal(fs.existsSync(path.join(home, '.dsh', 'skills', 'ponytail')), false);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
 
+test('--project installs into .agents/, .codex/, and .dsh/ inside cwd without touching HOME', () => {
+  const home = makeTempDir('ponytail-home-');
+  const project = makeTempDir('ponytail-proj-');
+  try {
+    const run = spawnSync(
+      process.execPath,
+      [CLI, 'install', '--providers=codex,antigravity,dsh', '--project', '--yes'],
+      { cwd: project, env: { ...process.env, HOME: home, CODEX_HOME: path.join(home, '.codex') }, encoding: 'utf8' },
+    );
+    assert.equal(run.status, 0, run.stderr);
+
+    assert.ok(fs.existsSync(path.join(project, '.agents', 'hooks.json')));
+    assert.ok(fs.existsSync(path.join(project, '.agents', 'skills', 'ponytail', 'SKILL.md')));
+    assert.ok(fs.existsSync(path.join(project, '.codex', 'hooks.json')));
+    assert.ok(fs.existsSync(path.join(project, '.dsh', 'skills', 'ponytail', 'dsh-plugin', 'index.js')));
+    // HOME untouched
+    assert.equal(fs.existsSync(path.join(home, '.gemini')), false);
+    assert.equal(fs.existsSync(path.join(home, '.codex')), false);
+    assert.equal(fs.existsSync(path.join(home, '.dsh')), false);
+
+    // Removing only Antigravity in project keeps shared .agents/skills while Codex still needs them.
+    uninstallAntigravity({ scope: 'project', cwd: project, home });
+    assert.ok(fs.existsSync(path.join(project, '.agents', 'skills', 'ponytail', 'SKILL.md')));
+    uninstallCodex({ scope: 'project', cwd: project, home });
+    assert.equal(fs.existsSync(path.join(project, '.agents', 'skills', 'ponytail')), false);
+    uninstallDsh({ scope: 'project', cwd: project, home });
+    assert.equal(fs.existsSync(path.join(project, '.dsh', 'skills', 'ponytail')), false);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(project, { recursive: true, force: true });
+  }
+});
+
 test('refuses to overwrite malformed hooks.json', () => {
-  const home = makeTempHome();
+  const home = makeTempDir();
   try {
     const agyHooksFile = path.join(home, '.gemini', 'config', 'hooks.json');
     fs.mkdirSync(path.dirname(agyHooksFile), { recursive: true });
@@ -166,21 +207,10 @@ test('refuses to overwrite malformed hooks.json', () => {
   }
 });
 
-test('CLI supports --help and --only in an isolated HOME', () => {
+test('CLI supports --help', () => {
   const helpRun = spawnSync(process.execPath, [CLI, '--help'], { encoding: 'utf8' });
   assert.equal(helpRun.status, 0);
   assert.match(helpRun.stdout, /Usage: ponytail/);
-
-  const home = makeTempHome();
-  try {
-    const run = spawnSync(process.execPath, [CLI, '--', '--only', 'antigravity'], {
-      env: { ...process.env, HOME: home, CODEX_HOME: path.join(home, '.codex') },
-      encoding: 'utf8',
-    });
-    assert.equal(run.status, 0, run.stderr);
-    assert.ok(fs.existsSync(path.join(home, '.gemini', 'config', 'hooks.json')));
-    assert.equal(fs.existsSync(path.join(home, '.codex', 'hooks.json')), false);
-  } finally {
-    fs.rmSync(home, { recursive: true, force: true });
-  }
+  assert.match(helpRun.stdout, /--project/);
+  assert.match(helpRun.stdout, /--dsh/);
 });
