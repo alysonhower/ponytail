@@ -197,7 +197,14 @@ npx -y github:alysonhower/ponytail --uninstall --providers=codex,antigravity,dsh
 ```
 
 - **Codex:** run `/hooks` once to approve the new entries in `hooks.json`.
-- **DeepSeek Harness (`dsh`):** open **Plugins → Add plugin** and select `~/.dsh/skills/ponytail/dsh-plugin` (or `.dsh/skills/ponytail/dsh-plugin` for `--project`).
+- **DeepSeek Harness (`dsh`):** activate the plugin bundle once per profile:
+  - CLI profiles (`web`, `acp`, etc.):
+    ```bash
+    dsh plugin --profile web add ~/.dsh/skills/ponytail/dsh-plugin
+    dsh plugin --profile acp add ~/.dsh/skills/ponytail/dsh-plugin
+    ```
+    *(Replace `~/.dsh/...` with `./.dsh/skills/ponytail/dsh-plugin` for `--project`.)*
+  - Electron Desktop app (`desktop` profile): managed exclusively by the app UI — open **Plugins → Add plugin** and select that `dsh-plugin` folder. Future `npx` updates are picked up automatically without re-adding.
 
 **Any other agent:** copy [`AGENTS.md`](AGENTS.md) into your project, or ask your agent to install [`skills/ponytail/SKILL.md`](skills/ponytail/SKILL.md) as a skill. Step by step for Copilot, Cursor, OpenCode, Gemini and the rest: **[INSTALL.md](INSTALL.md)**.
 

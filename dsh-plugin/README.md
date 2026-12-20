@@ -22,6 +22,14 @@ It hooks three native DSH lifecycle events:
    # or for the current project:
    npx -y github:alysonhower/ponytail install --providers=dsh --project --yes
    ```
-2. Open **Plugins** in DeepSeek Harness, choose **Add plugin**, and select:
-   - Global: `~/.dsh/skills/ponytail/dsh-plugin` (or `$DSH_HOME/skills/ponytail/dsh-plugin`)
-   - Project: `<project>/.dsh/skills/ponytail/dsh-plugin`
+2. Activate the plugin bundle once per profile:
+   - **CLI profiles (`web`, `acp`, etc.):**
+     ```bash
+     dsh plugin --profile web add ~/.dsh/skills/ponytail/dsh-plugin
+     dsh plugin --profile acp add ~/.dsh/skills/ponytail/dsh-plugin
+     ```
+     *(Use `<project>/.dsh/skills/ponytail/dsh-plugin` for a `--project` install.)*
+   - **Electron Desktop app (`desktop` profile):** managed exclusively by the app UI — open **Plugins → Add plugin** and select:
+     - Global: `~/.dsh/skills/ponytail/dsh-plugin` (or `$DSH_HOME/skills/ponytail/dsh-plugin`)
+     - Project: `<project>/.dsh/skills/ponytail/dsh-plugin`
+   Future `npx` updates rewrite the linked folder in place, so you do not need to re-add the plugin.
