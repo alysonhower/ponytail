@@ -34,6 +34,7 @@ function loadPonytailModules() {
 
 function resolveSkillPath() {
   const candidates = [
+    join(PLUGIN_DIR, 'rules', 'ponytail', 'SKILL.md'),
     join(PLUGIN_DIR, 'skills', 'ponytail', 'SKILL.md'),
     join(PLUGIN_DIR, '..', 'SKILL.md'),
     join(PLUGIN_DIR, '..', 'skills', 'ponytail', 'SKILL.md'),

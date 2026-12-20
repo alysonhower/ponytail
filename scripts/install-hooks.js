@@ -321,10 +321,11 @@ function installDsh({ scope = 'global', home = getHome(), cwd = process.cwd() } 
     JSON.stringify({ type: 'commonjs' }, null, 2) + '\n',
     'utf8',
   );
-  // Keep a pinned copy of ponytail/SKILL.md inside the plugin bundle so it stays self-contained.
-  const bundledSkillDir = path.join(pluginDir, 'skills', 'ponytail');
-  fs.mkdirSync(bundledSkillDir, { recursive: true });
-  fs.copyFileSync(path.join(ROOT, 'skills', 'ponytail', 'SKILL.md'), path.join(bundledSkillDir, 'SKILL.md'));
+  // Keep a pinned copy of ponytail/SKILL.md inside rules/ (not skills/, so pnpm
+  // doesn't flag the plugin package as shipping duplicate agent skills).
+  const bundledRulesDir = path.join(pluginDir, 'rules', 'ponytail');
+  fs.mkdirSync(bundledRulesDir, { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'skills', 'ponytail', 'SKILL.md'), path.join(bundledRulesDir, 'SKILL.md'));
 
   return { skillsRoot, pluginDir, skillCount: skills.length, scope };
 }

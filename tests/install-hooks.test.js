@@ -100,7 +100,7 @@ test('global install writes skills once into ~/.agents/skills and keeps per-agen
     assert.ok(fs.existsSync(path.join(dsh1.pluginDir, 'index.js')));
     assert.ok(fs.existsSync(path.join(dsh1.pluginDir, 'cordis.patch.yml')));
     assert.ok(fs.existsSync(path.join(dsh1.pluginDir, 'hooks', 'ponytail-config.js')));
-    assert.ok(fs.existsSync(path.join(dsh1.pluginDir, 'skills', 'ponytail', 'SKILL.md')));
+    assert.ok(fs.existsSync(path.join(dsh1.pluginDir, 'rules', 'ponytail', 'SKILL.md')));
 
     const agyConfig = JSON.parse(fs.readFileSync(agyHooksFile, 'utf8'));
     assert.ok(agyConfig['ai-memory'], 'existing Antigravity hooks preserved');
