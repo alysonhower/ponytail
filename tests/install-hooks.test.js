@@ -60,21 +60,17 @@ test('parseArgs defaults to global antigravity+codex and supports --providers, -
   assert.throws(() => parseArgs(['--scope=invalid']), /Unsupported scope/);
 });
 
-test('global installAntigravity, installCodex, and installDsh preserve existing hooks and execute cleanly', () => {
+test('global install writes skills once into ~/.agents/skills and keeps per-agent hooks/plugins isolated', () => {
   const home = makeTempDir();
   try {
     const agyHooksFile = path.join(home, '.gemini', 'config', 'hooks.json');
     const codexHooksFile = path.join(home, '.codex', 'hooks.json');
-    const agyOtherSkill = path.join(home, '.gemini', 'config', 'skills', 'impeccable', 'SKILL.md');
-    const codexOtherSkill = path.join(home, '.agents', 'skills', 'caveman', 'SKILL.md');
-    const dshOtherSkill = path.join(home, '.dsh', 'skills', 'impeccable', 'SKILL.md');
+    const otherSkill = path.join(home, '.agents', 'skills', 'impeccable', 'SKILL.md');
 
-    for (const f of [agyHooksFile, codexHooksFile, agyOtherSkill, codexOtherSkill, dshOtherSkill]) {
+    for (const f of [agyHooksFile, codexHooksFile, otherSkill]) {
       fs.mkdirSync(path.dirname(f), { recursive: true });
     }
-    fs.writeFileSync(agyOtherSkill, '# impeccable\n');
-    fs.writeFileSync(codexOtherSkill, '# caveman\n');
-    fs.writeFileSync(dshOtherSkill, '# impeccable\n');
+    fs.writeFileSync(otherSkill, '# impeccable\n');
     fs.writeFileSync(agyHooksFile, JSON.stringify({
       'ai-memory': { SessionStart: [{ type: 'command', command: 'echo mem' }] },
     }, null, 2));
@@ -95,9 +91,16 @@ test('global installAntigravity, installCodex, and installDsh preserve existing 
     assert.equal(agy1.skillCount, listSkills().length);
     assert.equal(codex1.skillCount, listSkills().length);
     assert.equal(dsh1.skillCount, listSkills().length);
+    // Single shared skills copy only in ~/.agents/skills (no duplicates in ~/.gemini/config/skills or ~/.dsh/skills).
+    assert.ok(fs.existsSync(path.join(home, '.agents', 'skills', 'ponytail', 'SKILL.md')));
+    assert.equal(fs.existsSync(path.join(home, '.gemini', 'config', 'skills', 'ponytail')), false);
+    assert.equal(fs.existsSync(path.join(home, '.dsh', 'skills', 'ponytail')), false);
+    // DSH plugin lives cleanly under ~/.dsh/plugins/ponytail.
+    assert.equal(dsh1.pluginDir, path.join(home, '.dsh', 'plugins', 'ponytail'));
     assert.ok(fs.existsSync(path.join(dsh1.pluginDir, 'index.js')));
     assert.ok(fs.existsSync(path.join(dsh1.pluginDir, 'cordis.patch.yml')));
     assert.ok(fs.existsSync(path.join(dsh1.pluginDir, 'hooks', 'ponytail-config.js')));
+    assert.ok(fs.existsSync(path.join(dsh1.pluginDir, 'skills', 'ponytail', 'SKILL.md')));
 
     const agyConfig = JSON.parse(fs.readFileSync(agyHooksFile, 'utf8'));
     assert.ok(agyConfig['ai-memory'], 'existing Antigravity hooks preserved');
@@ -138,29 +141,29 @@ test('global installAntigravity, installCodex, and installDsh preserve existing 
       assert.match(codexOut.hookSpecificOutput.additionalContext, /PONYTAIL MODE ACTIVE/);
     }
 
+    // Shared skills survive while other providers remain, and are removed once the last provider uninstalls.
     uninstallAntigravity({ home });
+    assert.ok(fs.existsSync(path.join(home, '.agents', 'skills', 'ponytail', 'SKILL.md')));
     uninstallCodex({ home });
+    assert.ok(fs.existsSync(path.join(home, '.agents', 'skills', 'ponytail', 'SKILL.md')));
     uninstallDsh({ home });
 
     const agyAfter = JSON.parse(fs.readFileSync(agyHooksFile, 'utf8'));
     assert.ok(agyAfter['ai-memory']);
     assert.equal(agyAfter.ponytail, undefined);
-    assert.ok(fs.existsSync(agyOtherSkill));
-    assert.equal(fs.existsSync(path.join(home, '.gemini', 'config', 'skills', 'ponytail')), false);
 
     const codexAfter = JSON.parse(fs.readFileSync(codexHooksFile, 'utf8'));
     assert.equal(codexAfter.hooks.SessionStart.length, 1);
-    assert.ok(fs.existsSync(codexOtherSkill));
-    assert.equal(fs.existsSync(path.join(home, '.agents', 'skills', 'ponytail')), false);
 
-    assert.ok(fs.existsSync(dshOtherSkill));
-    assert.equal(fs.existsSync(path.join(home, '.dsh', 'skills', 'ponytail')), false);
+    assert.ok(fs.existsSync(otherSkill));
+    assert.equal(fs.existsSync(path.join(home, '.agents', 'skills', 'ponytail')), false);
+    assert.equal(fs.existsSync(path.join(home, '.dsh', 'plugins', 'ponytail')), false);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
 
-test('--project installs into .agents/, .codex/, and .dsh/ inside cwd without touching HOME', () => {
+test('--project installs shared skills into .agents/skills and hooks/plugins into .agents/, .codex/, .dsh/plugins/', () => {
   const home = makeTempDir('ponytail-home-');
   const project = makeTempDir('ponytail-proj-');
   try {
@@ -174,19 +177,18 @@ test('--project installs into .agents/, .codex/, and .dsh/ inside cwd without to
     assert.ok(fs.existsSync(path.join(project, '.agents', 'hooks.json')));
     assert.ok(fs.existsSync(path.join(project, '.agents', 'skills', 'ponytail', 'SKILL.md')));
     assert.ok(fs.existsSync(path.join(project, '.codex', 'hooks.json')));
-    assert.ok(fs.existsSync(path.join(project, '.dsh', 'skills', 'ponytail', 'dsh-plugin', 'index.js')));
-    // HOME untouched
+    assert.ok(fs.existsSync(path.join(project, '.dsh', 'plugins', 'ponytail', 'index.js')));
+    assert.equal(fs.existsSync(path.join(project, '.dsh', 'skills', 'ponytail')), false);
     assert.equal(fs.existsSync(path.join(home, '.gemini')), false);
     assert.equal(fs.existsSync(path.join(home, '.codex')), false);
     assert.equal(fs.existsSync(path.join(home, '.dsh')), false);
 
-    // Removing only Antigravity in project keeps shared .agents/skills while Codex still needs them.
     uninstallAntigravity({ scope: 'project', cwd: project, home });
-    assert.ok(fs.existsSync(path.join(project, '.agents', 'skills', 'ponytail', 'SKILL.md')));
     uninstallCodex({ scope: 'project', cwd: project, home });
-    assert.equal(fs.existsSync(path.join(project, '.agents', 'skills', 'ponytail')), false);
+    assert.ok(fs.existsSync(path.join(project, '.agents', 'skills', 'ponytail', 'SKILL.md')));
     uninstallDsh({ scope: 'project', cwd: project, home });
-    assert.equal(fs.existsSync(path.join(project, '.dsh', 'skills', 'ponytail')), false);
+    assert.equal(fs.existsSync(path.join(project, '.agents', 'skills', 'ponytail')), false);
+    assert.equal(fs.existsSync(path.join(project, '.dsh', 'plugins', 'ponytail')), false);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
     fs.rmSync(project, { recursive: true, force: true });

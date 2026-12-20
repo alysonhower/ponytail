@@ -25,11 +25,11 @@ It hooks three native DSH lifecycle events:
 2. Activate the plugin bundle once per profile:
    - **CLI profiles (`web`, `acp`, etc.):**
      ```bash
-     dsh plugin --profile web add ~/.dsh/skills/ponytail/dsh-plugin
-     dsh plugin --profile acp add ~/.dsh/skills/ponytail/dsh-plugin
+     dsh plugin --profile web add ~/.dsh/plugins/ponytail
+     dsh plugin --profile acp add ~/.dsh/plugins/ponytail
      ```
-     *(Use `<project>/.dsh/skills/ponytail/dsh-plugin` for a `--project` install.)*
+     *(Use `<project>/.dsh/plugins/ponytail` for a `--project` install.)*
    - **Electron Desktop app (`desktop` profile):** managed exclusively by the app UI — open **Plugins → Add plugin** and select:
-     - Global: `~/.dsh/skills/ponytail/dsh-plugin` (or `$DSH_HOME/skills/ponytail/dsh-plugin`)
-     - Project: `<project>/.dsh/skills/ponytail/dsh-plugin`
+     - Global: `~/.dsh/plugins/ponytail` (or `$DSH_HOME/plugins/ponytail`)
+     - Project: `<project>/.dsh/plugins/ponytail`
    Future `npx` updates rewrite the linked folder in place, so you do not need to re-add the plugin.

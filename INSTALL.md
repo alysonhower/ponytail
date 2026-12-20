@@ -138,14 +138,14 @@ npx -y github:alysonhower/ponytail install --providers=dsh --global --yes
 npx -y github:alysonhower/ponytail install --providers=dsh --project --yes
 ```
 
-Installs the skills plus the native Cordis hook bundle at `~/.dsh/skills/ponytail/dsh-plugin` (or `<project>/.dsh/skills/ponytail/dsh-plugin`). Activate it once per profile:
+Installs shared skills into `~/.agents/skills/` (or `.agents/skills/` for `--project`) plus the native Cordis hook bundle at `~/.dsh/plugins/ponytail` (or `<project>/.dsh/plugins/ponytail`). Activate it once per profile:
 
 - **CLI profiles (`web`, `acp`, etc.):**
   ```bash
-  dsh plugin --profile web add ~/.dsh/skills/ponytail/dsh-plugin
-  dsh plugin --profile acp add ~/.dsh/skills/ponytail/dsh-plugin
+  dsh plugin --profile web add ~/.dsh/plugins/ponytail
+  dsh plugin --profile acp add ~/.dsh/plugins/ponytail
   ```
-- **Desktop app (`desktop` profile):** managed exclusively by the Electron UI — open **Plugins → Add plugin** and select that `dsh-plugin` folder. Future `npx` updates are picked up automatically without re-adding.
+- **Desktop app (`desktop` profile):** managed exclusively by the Electron UI — open **Plugins → Add plugin** and select that plugin folder. Future `npx` updates are picked up automatically without re-adding.
 
 ## Hermes Agent
 

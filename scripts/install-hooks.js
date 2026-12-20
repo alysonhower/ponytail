@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// ponytail — install or remove Ponytail's skills and lifecycle hooks for:
-//   - Antigravity CLI (global ~/.gemini/config/ or project .agents/)
-//   - Codex           (global ~/.codex/ + ~/.agents/skills/ or project .codex/ + .agents/skills/)
-//   - DeepSeek Harness (global ~/.dsh/skills/ or project .dsh/skills/, including dsh-plugin/)
+// ponytail — install or remove Ponytail's skills (single shared copy in
+// ~/.agents/skills or ./.agents/skills) and per-agent lifecycle hooks/plugins:
+//   - Antigravity CLI (global ~/.gemini/config/hooks.json or project .agents/hooks.json)
+//   - Codex           (global ~/.codex/hooks.json or project .codex/hooks.json)
+//   - DeepSeek Harness (global ~/.dsh/plugins/ponytail or project .dsh/plugins/ponytail)
 //
 //   npx -y github:alysonhower/ponytail install --providers=codex,antigravity,dsh --global --yes
 //   npx -y github:alysonhower/ponytail install --providers=codex,antigravity,dsh --project --yes
@@ -49,7 +50,7 @@ function getAgyDataDir(home) {
   return process.env.ANTIGRAVITY_APP_DATA_DIR || path.join(home, '.gemini', 'antigravity-cli');
 }
 
-// Mirror Impeccable's boundary guard: honor $DSH_HOME only when it resolves inside home.
+// Honor $DSH_HOME only when it resolves inside home.
 function getDshHome(home, cwd = process.cwd()) {
   const envHome = (process.env.DSH_HOME || '').trim();
   if (envHome) {
@@ -61,6 +62,12 @@ function getDshHome(home, cwd = process.cwd()) {
     }
   }
   return path.join(home, '.dsh');
+}
+
+function resolveSharedSkillsRoot({ scope = 'global', home = getHome(), cwd = process.cwd() } = {}) {
+  return scope === 'project'
+    ? path.join(cwd, '.agents', 'skills')
+    : path.join(home, '.agents', 'skills');
 }
 
 function shellQuote(value) {
@@ -93,14 +100,17 @@ function copyDirClean(src, dst) {
   fs.cpSync(src, dst, { recursive: true });
 }
 
-function copyRuntimeAndSkills(skillsRoot, runtimeRoot, skills) {
+function copySharedSkills(skillsRoot, skills) {
   fs.mkdirSync(skillsRoot, { recursive: true });
-  const hooksDir = path.join(runtimeRoot, 'hooks');
-  fs.mkdirSync(hooksDir, { recursive: true });
-
   for (const name of skills) {
     copyDirClean(path.join(ROOT, 'skills', name), path.join(skillsRoot, name));
   }
+}
+
+function copyRuntimeAndSkills(skillsRoot, runtimeRoot, skills) {
+  copySharedSkills(skillsRoot, skills);
+  const hooksDir = path.join(runtimeRoot, 'hooks');
+  fs.mkdirSync(hooksDir, { recursive: true });
 
   for (const file of HOOK_FILES) {
     fs.copyFileSync(path.join(ROOT, 'hooks', file), path.join(hooksDir, file));
@@ -131,12 +141,13 @@ function buildCommand(pluginDataDir, nodeBin, scriptPath) {
 }
 
 function resolveAgyPaths({ scope = 'global', home = getHome(), cwd = process.cwd() } = {}) {
+  const skillsRoot = resolveSharedSkillsRoot({ scope, home, cwd });
   if (scope === 'project') {
     const configDir = path.join(cwd, '.agents');
     const runtimeRoot = path.join(configDir, 'ponytail');
     return {
       configDir,
-      skillsRoot: path.join(configDir, 'skills'),
+      skillsRoot,
       runtimeRoot,
       hooksFile: path.join(configDir, 'hooks.json'),
       pluginData: runtimeRoot,
@@ -145,7 +156,7 @@ function resolveAgyPaths({ scope = 'global', home = getHome(), cwd = process.cwd
   const configDir = path.join(home, '.gemini', 'config');
   return {
     configDir,
-    skillsRoot: path.join(configDir, 'skills'),
+    skillsRoot,
     runtimeRoot: path.join(configDir, 'ponytail'),
     hooksFile: path.join(configDir, 'hooks.json'),
     pluginData: path.join(getAgyDataDir(home), 'plugin_data', 'ponytail'),
@@ -153,32 +164,32 @@ function resolveAgyPaths({ scope = 'global', home = getHome(), cwd = process.cwd
 }
 
 function resolveCodexPaths({ scope = 'global', home = getHome(), cwd = process.cwd() } = {}) {
-  if (scope === 'project') {
-    const codexDir = path.join(cwd, '.codex');
-    return {
-      codexDir,
-      skillsRoot: path.join(cwd, '.agents', 'skills'),
-      runtimeRoot: path.join(codexDir, 'ponytail'),
-      hooksFile: path.join(codexDir, 'hooks.json'),
-    };
-  }
-  const codexDir = getCodexHome(home);
+  const skillsRoot = resolveSharedSkillsRoot({ scope, home, cwd });
+  const codexDir = scope === 'project' ? path.join(cwd, '.codex') : getCodexHome(home);
   return {
     codexDir,
-    skillsRoot: path.join(home, '.agents', 'skills'),
+    skillsRoot,
     runtimeRoot: path.join(codexDir, 'ponytail'),
     hooksFile: path.join(codexDir, 'hooks.json'),
   };
 }
 
 function resolveDshPaths({ scope = 'global', home = getHome(), cwd = process.cwd() } = {}) {
+  const skillsRoot = resolveSharedSkillsRoot({ scope, home, cwd });
   const baseDir = scope === 'project' ? path.join(cwd, '.dsh') : getDshHome(home, cwd);
-  const skillsRoot = path.join(baseDir, 'skills');
   return {
     baseDir,
     skillsRoot,
-    pluginDir: path.join(skillsRoot, 'ponytail', 'dsh-plugin'),
+    // Kept outside <dsh>/skills so DSH discovers skills once from ~/.agents/skills (no "2 sources").
+    pluginDir: path.join(baseDir, 'plugins', 'ponytail'),
   };
+}
+
+function anyProviderRemaining({ scope = 'global', home = getHome(), cwd = process.cwd() } = {}) {
+  const agy = resolveAgyPaths({ scope, home, cwd });
+  const codex = resolveCodexPaths({ scope, home, cwd });
+  const dsh = resolveDshPaths({ scope, home, cwd });
+  return fs.existsSync(agy.runtimeRoot) || fs.existsSync(codex.runtimeRoot) || fs.existsSync(dsh.pluginDir);
 }
 
 function installAntigravity({ scope = 'global', home = getHome(), cwd = process.cwd(), nodeBin = process.execPath } = {}) {
@@ -297,11 +308,7 @@ function installCodex({ scope = 'global', home = getHome(), cwd = process.cwd(),
 function installDsh({ scope = 'global', home = getHome(), cwd = process.cwd() } = {}) {
   const skills = listSkills();
   const { skillsRoot, pluginDir } = resolveDshPaths({ scope, home, cwd });
-  fs.mkdirSync(skillsRoot, { recursive: true });
-
-  for (const name of skills) {
-    copyDirClean(path.join(ROOT, 'skills', name), path.join(skillsRoot, name));
-  }
+  copySharedSkills(skillsRoot, skills);
 
   copyDirClean(path.join(ROOT, 'dsh-plugin'), pluginDir);
   const bundledHooks = path.join(pluginDir, 'hooks');
@@ -314,13 +321,24 @@ function installDsh({ scope = 'global', home = getHome(), cwd = process.cwd() } 
     JSON.stringify({ type: 'commonjs' }, null, 2) + '\n',
     'utf8',
   );
+  // Keep a pinned copy of ponytail/SKILL.md inside the plugin bundle so it stays self-contained.
+  const bundledSkillDir = path.join(pluginDir, 'skills', 'ponytail');
+  fs.mkdirSync(bundledSkillDir, { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'skills', 'ponytail', 'SKILL.md'), path.join(bundledSkillDir, 'SKILL.md'));
 
   return { skillsRoot, pluginDir, skillCount: skills.length, scope };
 }
 
+function maybeRemoveSharedSkills({ scope = 'global', home = getHome(), cwd = process.cwd() } = {}) {
+  if (anyProviderRemaining({ scope, home, cwd })) return;
+  const skillsRoot = resolveSharedSkillsRoot({ scope, home, cwd });
+  for (const name of listSkills()) {
+    fs.rmSync(path.join(skillsRoot, name), { recursive: true, force: true });
+  }
+}
+
 function uninstallAntigravity({ scope = 'global', home = getHome(), cwd = process.cwd() } = {}) {
-  const skills = listSkills();
-  const { skillsRoot, runtimeRoot, hooksFile } = resolveAgyPaths({ scope, home, cwd });
+  const { runtimeRoot, hooksFile } = resolveAgyPaths({ scope, home, cwd });
 
   let updatedHooks = false;
   if (fs.existsSync(hooksFile)) {
@@ -333,19 +351,12 @@ function uninstallAntigravity({ scope = 'global', home = getHome(), cwd = proces
   }
 
   fs.rmSync(runtimeRoot, { recursive: true, force: true });
-  // In project scope, Antigravity and Codex share .agents/skills; keep skills if Codex still uses them.
-  const keepSharedSkills = scope === 'project' && fs.existsSync(path.join(cwd, '.codex', 'ponytail'));
-  if (!keepSharedSkills) {
-    for (const name of skills) {
-      fs.rmSync(path.join(skillsRoot, name), { recursive: true, force: true });
-    }
-  }
+  maybeRemoveSharedSkills({ scope, home, cwd });
   return { hooksFile, updatedHooks, scope };
 }
 
 function uninstallCodex({ scope = 'global', home = getHome(), cwd = process.cwd() } = {}) {
-  const skills = listSkills();
-  const { skillsRoot, runtimeRoot, hooksFile } = resolveCodexPaths({ scope, home, cwd });
+  const { runtimeRoot, hooksFile } = resolveCodexPaths({ scope, home, cwd });
 
   let updatedHooks = false;
   if (fs.existsSync(hooksFile)) {
@@ -366,21 +377,14 @@ function uninstallCodex({ scope = 'global', home = getHome(), cwd = process.cwd(
   }
 
   fs.rmSync(runtimeRoot, { recursive: true, force: true });
-  const keepSharedSkills = scope === 'project' && fs.existsSync(path.join(cwd, '.agents', 'ponytail'));
-  if (!keepSharedSkills) {
-    for (const name of skills) {
-      fs.rmSync(path.join(skillsRoot, name), { recursive: true, force: true });
-    }
-  }
+  maybeRemoveSharedSkills({ scope, home, cwd });
   return { hooksFile, updatedHooks, scope };
 }
 
 function uninstallDsh({ scope = 'global', home = getHome(), cwd = process.cwd() } = {}) {
-  const skills = listSkills();
   const { skillsRoot, pluginDir } = resolveDshPaths({ scope, home, cwd });
-  for (const name of skills) {
-    fs.rmSync(path.join(skillsRoot, name), { recursive: true, force: true });
-  }
+  fs.rmSync(pluginDir, { recursive: true, force: true });
+  maybeRemoveSharedSkills({ scope, home, cwd });
   return { skillsRoot, pluginDir, scope };
 }
 
@@ -446,7 +450,8 @@ function parseArgs(argv) {
 function printHelp() {
   console.log(`Usage: ponytail [install|uninstall] [options]
 
-Install or uninstall Ponytail skills and lifecycle hooks for Antigravity CLI, Codex, and DeepSeek Harness.
+Install or uninstall Ponytail shared skills (~/.agents/skills or ./.agents/skills)
+and lifecycle hooks/plugins for Antigravity CLI, Codex, and DeepSeek Harness.
 Defaults to installing globally for Antigravity CLI and Codex.
 
 Options:
@@ -454,7 +459,7 @@ Options:
   --only <targets>       Alias for --providers
   --antigravity          Target Antigravity CLI
   --codex                Target Codex
-  --dsh                  Target DeepSeek Harness (skills + native dsh-plugin bundle)
+  --dsh                  Target DeepSeek Harness (native Cordis plugin in ~/.dsh/plugins/ponytail)
   --global, --user       Install globally in $HOME (default)
   --project              Install into the current project directory
   --scope=<scope>        Install scope: global or project
@@ -487,22 +492,22 @@ if (require.main === module) {
       }
       if (targets.includes('dsh')) {
         const res = uninstallDsh({ scope });
-        console.log(`Removed Ponytail (${scope}) from DeepSeek Harness (${res.skillsRoot})`);
+        console.log(`Removed Ponytail (${scope}) from DeepSeek Harness (${res.pluginDir})`);
       }
     } else {
       if (targets.includes('antigravity')) {
         const res = installAntigravity({ scope });
-        console.log(`Installed Ponytail (${scope}) for Antigravity CLI (${res.skillCount} skills, hooks in ${res.hooksFile})`);
+        console.log(`Installed Ponytail (${scope}) for Antigravity CLI (${res.skillCount} skills in ${res.skillsRoot}, hooks in ${res.hooksFile})`);
       }
       if (targets.includes('codex')) {
         const res = installCodex({ scope });
-        console.log(`Installed Ponytail (${scope}) for Codex (${res.skillCount} skills, hooks in ${res.hooksFile})`);
+        console.log(`Installed Ponytail (${scope}) for Codex (${res.skillCount} skills in ${res.skillsRoot}, hooks in ${res.hooksFile})`);
         console.log('Codex: open Codex and run /hooks to approve the Ponytail hooks (first time or after changes).');
       }
       if (targets.includes('dsh')) {
         const res = installDsh({ scope });
-        console.log(`Installed Ponytail (${scope}) for DeepSeek Harness (${res.skillCount} skills in ${res.skillsRoot})`);
-        console.log(`DeepSeek Harness: open Plugins -> Add plugin and select ${res.pluginDir}`);
+        console.log(`Installed Ponytail (${scope}) for DeepSeek Harness (${res.skillCount} skills in ${res.skillsRoot}, plugin in ${res.pluginDir})`);
+        console.log(`DeepSeek Harness: run \`dsh plugin --profile web add ${res.pluginDir}\` (or add via Desktop UI Plugins -> Add plugin)`);
       }
     }
   } catch (e) {
@@ -520,6 +525,7 @@ module.exports = {
   installDsh,
   listSkills,
   parseArgs,
+  resolveSharedSkillsRoot,
   uninstallAntigravity,
   uninstallCodex,
   uninstallDsh,
