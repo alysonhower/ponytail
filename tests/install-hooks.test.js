@@ -45,6 +45,11 @@ test('parseArgs defaults to both targets and handles flags', () => {
     uninstall: false,
     help: false,
   });
+  assert.deepEqual(parseArgs(['install', '--providers=codex,antigravity', '--global', '--yes']), {
+    targets: ['codex', 'antigravity'],
+    uninstall: false,
+    help: false,
+  });
   assert.throws(() => parseArgs(['--only', 'unknown']), /Unknown target/);
 });
 

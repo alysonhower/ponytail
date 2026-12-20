@@ -307,15 +307,21 @@ function parseArgs(argv) {
       help = true;
     } else if (arg === '--uninstall' || arg === 'uninstall') {
       uninstall = true;
-    } else if (arg === 'install') {
-      uninstall = false;
+    } else if (arg === 'install' || arg === '--global' || arg === '--user' || arg === '-y' || arg === '--yes' || arg === '--non-interactive' || arg === '--force') {
+      // Compatible with `impeccable install --providers=... --global --yes`.
+    } else if (arg === '--scope' || arg.startsWith('--scope=')) {
+      const val = arg === '--scope' ? argv[++i] : arg.slice('--scope='.length);
+      if (val !== 'global' && val !== 'user') {
+        throw new Error(`Unsupported scope: ${val || '(empty)'} (only global is supported)`);
+      }
     } else if (arg === '--antigravity' || arg === '--agy' || arg === '--antigravity-cli') {
       targets.add('antigravity');
     } else if (arg === '--codex') {
       targets.add('codex');
-    } else if (arg === '--only' || arg.startsWith('--only=')) {
-      const val = arg === '--only' ? argv[++i] : arg.slice('--only='.length);
-      if (!val) throw new Error('--only requires a value (antigravity, codex)');
+    } else if (arg === '--only' || arg.startsWith('--only=') || arg === '--providers' || arg.startsWith('--providers=')) {
+      const isEq = arg.includes('=');
+      const val = isEq ? arg.slice(arg.indexOf('=') + 1) : argv[++i];
+      if (!val) throw new Error(`${arg.split('=')[0]} requires a value (antigravity, codex)`);
       for (const part of val.split(',')) {
         const norm = normalizeTarget(part);
         if (!norm) throw new Error(`Unknown target: ${part} (expected antigravity or codex)`);
@@ -340,17 +346,19 @@ Install or uninstall Ponytail global skills and lifecycle hooks for Antigravity 
 Defaults to installing for both Antigravity CLI and Codex.
 
 Options:
+  --providers=<names>    Comma-separated targets: codex, antigravity
+  --only <targets>       Alias for --providers
   --antigravity          Target Antigravity CLI (~/.gemini/config/hooks.json + skills)
   --codex                Target Codex (~/.codex/hooks.json + ~/.agents/skills)
-  --only <targets>       Comma-separated targets: antigravity, codex
+  --global, --user       Install globally (default)
+  -y, --yes              Non-interactive mode (default)
   --uninstall            Remove Ponytail global skills, runtime files, and hook entries
   -h, --help             Show this help message
 
 Examples:
+  npx -y github:alysonhower/ponytail install --providers=codex,antigravity --global --yes
   npx -y github:alysonhower/ponytail
-  npx -y github:alysonhower/ponytail -- --antigravity
-  npx -y github:alysonhower/ponytail -- --only antigravity,codex
-  npx -y github:alysonhower/ponytail -- --uninstall`);
+  npx -y github:alysonhower/ponytail --uninstall`);
 }
 
 if (require.main === module) {
