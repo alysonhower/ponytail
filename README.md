@@ -196,6 +196,7 @@ npx -y github:alysonhower/ponytail install --providers=codex,antigravity,dsh --p
 npx -y github:alysonhower/ponytail --uninstall --providers=codex,antigravity,dsh --global
 ```
 
+- **Antigravity CLI:** on `--global`, registers `~/.agents/skills` in `~/.gemini/config/skills.json` (excluding any skills already under `~/.gemini/config/skills/`, such as Impeccable) so global skills appear in every workspace without duplicating files.
 - **Codex:** run `/hooks` once to approve the new entries in `hooks.json`.
 - **DeepSeek Harness (`dsh`):** activate the plugin bundle once per profile:
   - CLI profiles (`web`, `acp`, etc.):

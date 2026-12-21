@@ -66,11 +66,13 @@ test('global install writes skills once into ~/.agents/skills and keeps per-agen
     const agyHooksFile = path.join(home, '.gemini', 'config', 'hooks.json');
     const codexHooksFile = path.join(home, '.codex', 'hooks.json');
     const otherSkill = path.join(home, '.agents', 'skills', 'impeccable', 'SKILL.md');
+    const otherAgySkill = path.join(home, '.gemini', 'config', 'skills', 'impeccable', 'SKILL.md');
 
-    for (const f of [agyHooksFile, codexHooksFile, otherSkill]) {
+    for (const f of [agyHooksFile, codexHooksFile, otherSkill, otherAgySkill]) {
       fs.mkdirSync(path.dirname(f), { recursive: true });
     }
     fs.writeFileSync(otherSkill, '# impeccable\n');
+    fs.writeFileSync(otherAgySkill, '# impeccable (agy)\n');
     fs.writeFileSync(agyHooksFile, JSON.stringify({
       'ai-memory': { SessionStart: [{ type: 'command', command: 'echo mem' }] },
     }, null, 2));
@@ -95,6 +97,11 @@ test('global install writes skills once into ~/.agents/skills and keeps per-agen
     assert.ok(fs.existsSync(path.join(home, '.agents', 'skills', 'ponytail', 'SKILL.md')));
     assert.equal(fs.existsSync(path.join(home, '.gemini', 'config', 'skills', 'ponytail')), false);
     assert.equal(fs.existsSync(path.join(home, '.dsh', 'skills', 'ponytail')), false);
+    // Global Antigravity skills.json registers ~/.agents/skills and excludes existing local ~/.gemini/config/skills/impeccable.
+    const agySkillsManifest = JSON.parse(fs.readFileSync(path.join(home, '.gemini', 'config', 'skills.json'), 'utf8'));
+    assert.equal(agySkillsManifest.entries.length, 1);
+    assert.equal(agySkillsManifest.entries[0].path, path.join(home, '.agents', 'skills'));
+    assert.deepEqual(agySkillsManifest.entries[0].exclude, ['impeccable']);
     // DSH plugin lives cleanly under ~/.dsh/plugins/ponytail.
     assert.equal(dsh1.pluginDir, path.join(home, '.dsh', 'plugins', 'ponytail'));
     assert.ok(fs.existsSync(path.join(dsh1.pluginDir, 'index.js')));

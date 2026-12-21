@@ -192,12 +192,62 @@ function anyProviderRemaining({ scope = 'global', home = getHome(), cwd = proces
   return fs.existsSync(agy.runtimeRoot) || fs.existsSync(codex.runtimeRoot) || fs.existsSync(dsh.pluginDir);
 }
 
+function resolveAgyEntryPath(rawPath, configDir, home) {
+  if (typeof rawPath !== 'string' || !rawPath) return '';
+  if (rawPath === '~') return path.resolve(home);
+  if (rawPath.startsWith('~/') || rawPath.startsWith('~\\')) {
+    return path.resolve(home, rawPath.slice(2));
+  }
+  return path.resolve(configDir, rawPath);
+}
+
+function listRealSkillDirs(dir) {
+  if (!fs.existsSync(dir)) return [];
+  const names = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isSymbolicLink() || !entry.isDirectory()) continue;
+    if (fs.existsSync(path.join(dir, entry.name, 'SKILL.md'))) {
+      names.push(entry.name);
+    }
+  }
+  return names.sort();
+}
+
+function ensureAgyGlobalSkillsManifest({ configDir, skillsRoot, home }) {
+  const manifestPath = path.join(configDir, 'skills.json');
+  const doc = readJsonObject(manifestPath);
+  if (doc.entries !== undefined && !Array.isArray(doc.entries)) {
+    throw new Error(`${manifestPath}: entries must be an array; nothing was changed`);
+  }
+  const entries = Array.isArray(doc.entries) ? [...doc.entries] : [];
+  const target = path.resolve(skillsRoot);
+  const exists = entries.some(
+    (entry) => entry && typeof entry.path === 'string' && resolveAgyEntryPath(entry.path, configDir, home) === target,
+  );
+  if (exists) return { manifestPath, updated: false };
+
+  // Exclude real skill folders already installed under ~/.gemini/config/skills (e.g. Impeccable's
+  // Antigravity-compiled copy) so Antigravity loads them once without duplicate-source conflicts.
+  const exclude = listRealSkillDirs(path.join(configDir, 'skills'));
+  const nextEntry = exclude.length > 0 ? { path: target, exclude } : { path: target };
+  entries.push(nextEntry);
+  doc.entries = entries;
+  writeJsonAtomic(manifestPath, doc);
+  return { manifestPath, updated: true };
+}
+
 function installAntigravity({ scope = 'global', home = getHome(), cwd = process.cwd(), nodeBin = process.execPath } = {}) {
   const skills = listSkills();
-  const { skillsRoot, runtimeRoot, hooksFile, pluginData } = resolveAgyPaths({ scope, home, cwd });
+  const { configDir, skillsRoot, runtimeRoot, hooksFile, pluginData } = resolveAgyPaths({ scope, home, cwd });
   const hooksDir = path.join(runtimeRoot, 'hooks');
 
   const config = readJsonObject(hooksFile);
+  if (scope === 'global') {
+    const manifestDoc = readJsonObject(path.join(configDir, 'skills.json'));
+    if (manifestDoc.entries !== undefined && !Array.isArray(manifestDoc.entries)) {
+      throw new Error(`${path.join(configDir, 'skills.json')}: entries must be an array; nothing was changed`);
+    }
+  }
   copyRuntimeAndSkills(skillsRoot, runtimeRoot, skills);
 
   config.ponytail = {
@@ -230,6 +280,9 @@ function installAntigravity({ scope = 'global', home = getHome(), cwd = process.
   };
 
   writeJsonAtomic(hooksFile, config);
+  if (scope === 'global') {
+    ensureAgyGlobalSkillsManifest({ configDir, skillsRoot, home });
+  }
   return { hooksFile, skillsRoot, runtimeRoot, skillCount: skills.length, scope };
 }
 
